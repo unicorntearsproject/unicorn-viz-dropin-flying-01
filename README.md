@@ -1,4 +1,4 @@
-# flying-01 — Unicorn Viz effect pack
+# effects-flying — Unicorn Viz effect pack
 
 **Version 0.4.2**
 
@@ -27,10 +27,17 @@ Each effect subclasses `unicornviz.effects.base.BaseEffect` and is auto-discover
 - **Portal Flight** — flying through a rapid sequence of glowing ring-gates,
   each one flashing and colour-cycling as you pass through.
 
-All seven are pure GLSL fragment-shader effects (no CPU simulation), fully
-audio-reactive on bass/mid/treble/beat, and randomised per activation (palette
-hue, layout/variant seeds, starting phase) per the project's effect
-randomisation requirements.
+- **Vector Hallway**, **Space Dance**, **Bass Hammer**, **Cloud Bounce**,
+  **Space Tunnel** — the 1.x originals.
+
+All twelve draw in a fragment shader; Canyon Run, Wingsuit Dive, Nebula Drift,
+Asteroid Run and Portal Flight also keep state on the CPU and upload it to the
+shader every frame.
+All are audio-reactive on bass/mid/treble/beat and randomized per activation
+(palette hue, layout/variant seeds, starting phase) per the project's effect
+randomization requirements.  Asteroid Run's `field_density` sets how wide the
+rock field spreads around the flight path: a higher value spreads the same
+rocks wider, so the field looks sparser.
 
 ## Changelog
 

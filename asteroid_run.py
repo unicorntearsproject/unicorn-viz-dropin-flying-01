@@ -34,6 +34,10 @@ Randomised per activation: palette hue, field layout, rock seeds, and
 
 Config keys (under ``[effects.AsteroidRun]``):
     speed, zoom, reactivity, glitter, field_density
+
+``field_density`` scales how far from the flight path a rock is spawned
+(floored at 0.3): a higher value spreads the same sixteen rocks wider, so the
+field reads sparser, not denser.
 """
 from __future__ import annotations
 
