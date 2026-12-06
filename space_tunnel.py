@@ -27,7 +27,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -139,6 +139,9 @@ class SpaceTunnel(BaseEffect):
     NAME = 'Space Tunnel'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'cosmic', 'neon', 'intense', 'energetic']
+    # Shader phase: iTime * (0.5 + 0.8 * iSpeed).
+    SPEED_TIME_BIAS = 0.5
+    SPEED_TIME_SCALE = 0.8
     PING_PONG_FRIENDS = [
         'Warp Drive',
         'Bass Hammer',

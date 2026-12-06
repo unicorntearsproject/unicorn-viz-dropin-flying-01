@@ -25,7 +25,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -149,6 +149,9 @@ class BassHammer(BaseEffect):
     NAME = 'Bass Hammer'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'neon', 'intense', 'energetic', 'hard']
+    # Shader phase: iTime * (0.6 + 0.9 * iSpeed).
+    SPEED_TIME_BIAS = 0.6
+    SPEED_TIME_SCALE = 0.9
     PING_PONG_FRIENDS = [
         'Portal Flight',
         'Space Tunnel',

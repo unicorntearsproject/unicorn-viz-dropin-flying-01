@@ -28,7 +28,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -165,6 +165,9 @@ class VectorHallway(BaseEffect):
     NAME = 'Vector Hallway'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'neon', 'intense', 'hard', 'energetic']
+    # Shader phase: iTime * (0.6 + 0.7 * iSpeed).
+    SPEED_TIME_BIAS = 0.6
+    SPEED_TIME_SCALE = 0.7
     PING_PONG_FRIENDS = [
         'Canyon Run',
         'Space Tunnel',

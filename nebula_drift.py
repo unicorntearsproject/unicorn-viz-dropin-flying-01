@@ -38,7 +38,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _NSTAR = 7
 
@@ -198,6 +198,9 @@ class NebulaDrift(BaseEffect):
     NAME = 'Nebula Drift'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'cosmic', 'neon', 'groovy', 'chill']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Warp Drive', 'Asteroid Run', 'Portal Flight', 'Starfield',
         'Audio Spectrum',

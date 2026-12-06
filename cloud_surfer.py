@@ -38,7 +38,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -195,6 +195,9 @@ class CloudSurfer(BaseEffect):
     NAME = 'Cloud Surfer'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'neon', 'groovy', 'energetic', 'chill']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Wingsuit Dive', 'Canyon Run', 'Nebula Drift', 'Audio Spectrum',
     ]

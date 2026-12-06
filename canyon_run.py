@@ -42,7 +42,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _SLICES = 48            # depth slices of canyon handed to the shader
 _Z_NEAR = 0.35
@@ -264,6 +264,9 @@ class CanyonRun(BaseEffect):
     NAME = 'Canyon Run'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'neon', 'intense', 'energetic', 'hard']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Wingsuit Dive', 'Cloud Surfer', 'Asteroid Run', 'Warp Drive',
         'Audio Spectrum',

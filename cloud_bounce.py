@@ -25,7 +25,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -156,6 +156,9 @@ class CloudBounce(BaseEffect):
     NAME = 'Cloud Bounce'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'sky', 'chill', 'groovy', 'neon']
+    # Shader phase: iTime * (0.25 + 0.35 * iSpeed).
+    SPEED_TIME_BIAS = 0.25
+    SPEED_TIME_SCALE = 0.35
     PING_PONG_FRIENDS = [
         'Cloud Surfer',
         'Wingsuit Dive',

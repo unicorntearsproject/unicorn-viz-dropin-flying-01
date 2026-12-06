@@ -37,7 +37,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _NGATE = 6
 _Z_NEAR = 0.28
@@ -200,6 +200,9 @@ class PortalFlight(BaseEffect):
     NAME = 'Portal Flight'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'cosmic', 'neon', 'intense', 'energetic']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Warp Drive', 'Nebula Drift', 'Asteroid Run', 'Wormhole',
         'Audio Spectrum',

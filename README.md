@@ -1,6 +1,6 @@
 # flying-01 — Unicorn Viz effect pack
 
-**Version 0.4.0**
+**Version 0.4.1**
 
 
 First-person flight sensations: Warp Drive, Cloud Surfer, Canyon Run,
@@ -34,6 +34,11 @@ randomisation requirements.
 
 ## Changelog
 
+- **0.4.1** — Speed changes no longer jump the picture.  Space Dance, Cloud
+  Bounce, Space Tunnel, Bass Hammer and Vector Hallway declare their `iTime *
+  (a + b * iSpeed)` phase (`SPEED_TIME_BIAS` / `SPEED_TIME_SCALE`); the seven
+  2.0 effects, whose flight is integrated on the CPU, declare 1 / 0 so core's
+  `apply_speed` leaves their clock alone (audit 2026-11-26 P2-1).
 - **0.4.0** — five of the 1.x effects are back as effects in their own right,
   alongside the 2.0 versions that replaced them. The 2.0 pass changed what each
   one *is*, and in five cases the original was worth keeping on its own terms

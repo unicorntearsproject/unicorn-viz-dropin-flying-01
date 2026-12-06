@@ -25,7 +25,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -144,6 +144,9 @@ class SpaceDance(BaseEffect):
     NAME = 'Space Dance'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'cosmic', 'chill', 'groovy', 'psychedelic']
+    # Shader phase: iTime * (0.3 + 0.4 * iSpeed).
+    SPEED_TIME_BIAS = 0.3
+    SPEED_TIME_SCALE = 0.4
     PING_PONG_FRIENDS = [
         'Nebula Drift',
         'Space Tunnel',

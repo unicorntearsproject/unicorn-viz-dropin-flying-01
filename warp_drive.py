@@ -40,7 +40,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 _VERT = """
 #version 330
@@ -190,6 +190,9 @@ class WarpDrive(BaseEffect):
     NAME = 'Warp Drive'
     AUTHOR = 'unicorn-viz'
     TAGS = ['flying', 'cosmic', 'neon', 'intense', 'energetic', 'hard']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Portal Flight', 'Nebula Drift', 'Asteroid Run', 'Starfield',
         'Wormhole', 'Audio Spectrum',
