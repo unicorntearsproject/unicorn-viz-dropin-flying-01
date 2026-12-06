@@ -25,7 +25,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _VERT = """
 #version 330

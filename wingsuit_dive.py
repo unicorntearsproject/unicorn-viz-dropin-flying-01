@@ -36,7 +36,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _SLICES = 40
 _Z_NEAR = 0.5
@@ -55,7 +55,10 @@ void main() {
 
 _FRAG = """
 #version 330
-uniform float iTime;
+// Cloud-shadow drift, time * (0.05, 0.03) mod 512 (hash21's period) on the
+// CPU: mod(iTime, 600) jumped every shadow at the wrap (audit 2026-11-26
+// P2-9).
+uniform vec2  iShadow;
 uniform vec2  iResolution;
 uniform float iBass;
 uniform float iMid;
@@ -65,7 +68,7 @@ uniform float iPunch;
 uniform float iHue;
 uniform float iZoom;
 uniform float iGlitter;
-uniform float iTravel;      // ground rushing past, wrapped
+uniform float iTravel;      // ground rushing past, wrapped at 512 / 2.6 (seamless)
 uniform float iRoll;        // bank angle
 uniform float iPitch;       // how steeply the dive is pointed down
 uniform float iAlt;         // 0..1 how close the ground is
@@ -135,7 +138,6 @@ float ground(vec4 T, float x, float z) {
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.05), 0.05);
     float cs = cos(iRoll), sn = sin(iRoll);
     p = mat2(cs, -sn, sn, cs) * p;
@@ -205,8 +207,8 @@ void main() {
         // Cloud shadows drifting across the slopes, which is most of what
         // makes high terrain look like it is under a sky.
         float shadow = smoothstep(0.40, 0.64,
-                                  vnoise(vec2(hitP.x * 0.22 + tb * 0.05,
-                                              hitP.z * 0.10 - tb * 0.03)));
+                                  vnoise(vec2(hitP.x * 0.22 + iShadow.x,
+                                              hitP.z * 0.10 - iShadow.y)));
         col *= 1.0 - 0.38 * shadow;
         // Aerial haze: distance turns the terrain into the sky's colour.
         // Contour banding by height: at the grazing angle of a dive, relief
@@ -231,7 +233,12 @@ void main() {
     // Thin. A small stretch factor with a wide gaussian makes each streak a
     // fat white bar rather than a line of air going past.
     float stretch = 0.55 / (1.0 + iBass * 1.4 + iSurge * 1.8);
+    // Reduce the integer cell before the fractional offsets below are added:
+    // at large cell indices float32 rounds g + 3.1 differently on each side
+    // of a phase wrap, so the hash would not repeat exactly and the dots
+    // would jump when the scroll wraps.
     vec2 g = floor(lp);
+    g.y = mod(g.y, 512.0);
     if (hashP(g, 70.0) > 0.905) {
         vec2 d = fract(lp) - vec2(hashP(g + 3.1, 70.0), hashP(g + 7.7, 70.0));
         d.y *= stretch * (0.6 + hashP(g + 13.0, 70.0) * 0.9);
@@ -345,7 +352,9 @@ class WingsuitDive(BaseEffect):
         speed = max(0.05, float(self.parameters['speed']))
         v = speed * (9.0 + self._bass * 12.0 + self._surge * 8.0)
         self._dist += dt * v
-        self._travel = (self._travel + dt * speed * (2.0 + self._bass * 2.4)) % 100.0
+        # The streaks hash travel * 2.6 cells, so 512 / 2.6 (hash21's period)
+        # wraps without a jump; the old % 100 did not (audit 2026-11-26 P2-9).
+        self._travel = (self._travel + dt * speed * (2.0 + self._bass * 2.4)) % (512.0 / 2.6)
 
         # The dive breathes: pitch down toward the ground, then flare out.
         cycle = 0.5 - 0.5 * np.cos(self._dist * 0.010)
@@ -397,7 +406,7 @@ class WingsuitDive(BaseEffect):
         self._tbl_vap[:, 3] = np.clip(self._vapour[:, 4], 0.0, 1.0)
 
         p = self._prog
-        p['iTime'].value = float(self.time)
+        p['iShadow'].value = ((self.time * 0.05) % 512.0, (self.time * 0.03) % 512.0)
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid

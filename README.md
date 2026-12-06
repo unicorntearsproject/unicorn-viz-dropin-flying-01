@@ -1,6 +1,6 @@
 # flying-01 — Unicorn Viz effect pack
 
-**Version 0.4.1**
+**Version 0.4.2**
 
 
 First-person flight sensations: Warp Drive, Cloud Surfer, Canyon Run,
@@ -34,6 +34,7 @@ randomisation requirements.
 
 ## Changelog
 
+- **0.4.2** — Canyon Run no longer flies inside the rock (P2-5); Nebula Drift keeps its nebula and its stars (P2-6); Space Dance layers fade out instead of popping (P2-7); Portal Flight's gate flash is capped at 2.5 a second, under the 3 Hz photosensitivity ceiling (P2-8); the wrapped travel, drift, depth, flight and 600 s time phases no longer jump the picture (P2-9), all audit 2026-11-26.
 - **0.4.1** — Speed changes no longer jump the picture.  Space Dance, Cloud
   Bounce, Space Tunnel, Bass Hammer and Vector Hallway declare their `iTime *
   (a + b * iSpeed)` phase (`SPEED_TIME_BIAS` / `SPEED_TIME_SCALE`); the seven

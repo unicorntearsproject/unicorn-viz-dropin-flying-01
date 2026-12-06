@@ -25,7 +25,7 @@ import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _VERT = """
 #version 330
@@ -93,12 +93,17 @@ void main() {
         float fl = float(layer);
         float baseDepth = 1.0 + fl * 0.8;
         float localDepth = mod(baseDepth - drift * (0.5 + fl * 0.3), 3.2) + 0.25;
+        // No wrap on the drift: hash21 bounds its own input, and mod(.., 400)
+        // jumped the gas whenever it wrapped (audit 2026-11-26 P2-9).
         vec2 lp = p * localDepth
-                + vec2(mod(t * (0.10 + fl * 0.05), 400.0), fl * 4.1 - mod(t * 0.06, 400.0));
+                + vec2(t * (0.10 + fl * 0.05), fl * 4.1 - t * 0.06);
         float n = fbm(lp * 1.3 + fl * 2.0);
         float mask = smoothstep(0.35, 0.85, n);
         vec3 tone = mix(vec3(0.05, 0.02, 0.10), palette(iHue + n * 0.5 + fl * 0.08 + iMid * 0.15), 0.7);
-        float fade = smoothstep(3.4, 0.3, localDepth) * smoothstep(0.05, 0.4, localDepth);
+        // The near fade reaches zero where localDepth wraps (0.25), so a layer
+        // dissolves as it passes the camera instead of vanishing at full
+        // brightness (audit 2026-11-26 P2-7).
+        float fade = smoothstep(3.4, 0.3, localDepth) * smoothstep(0.25, 0.40, localDepth);
         col += tone * mask * fade * (0.55 + iBass * 0.5) / localDepth;
     }
 
@@ -110,13 +115,16 @@ void main() {
         // mod() bounds the scroll offset before floor()/hash() — see
         // wingsuit_dive.py for why an unbounded iTime here collapses grid
         // cells into solid bars instead of scattered points.
-        vec2 sp = p * localDepth * 6.0 + vec2(fl * 11.0, fl * 7.0 - mod(t * 0.4, 400.0));
+        // 512 is hash21's period, so the wrap lands on the same cells.
+        vec2 sp = p * localDepth * 6.0 + vec2(fl * 11.0, fl * 7.0 - mod(t * 0.4, 512.0));
         vec2 cell = floor(sp);
         float starSeed = hash21(cell + fl * 13.0);
         if (starSeed > 0.90) {
             vec2 local = fract(sp) - 0.5 - (hash21(cell + 5.0) - 0.5) * 0.6;
             float d2 = dot(local, local);
-            float star = exp(-d2 * 220.0) / max(localDepth, 0.3);
+            // Faded at both ends of the depth wrap (0.2 / 3.8), as the gas is.
+            float star = exp(-d2 * 220.0) / max(localDepth, 0.3)
+                       * smoothstep(0.20, 0.35, localDepth) * smoothstep(3.80, 3.60, localDepth);
             float tw = 0.5 + 0.5 * sin(t * (3.0 + starSeed * 6.0) + starSeed * 40.0);
             vec3 starCol = mix(vec3(1.0, 0.95, 0.85), palette(iHue + starSeed * 0.6), 0.4);
             col += starCol * star * (0.5 + tw * 0.5) * (0.6 + iTreble * 1.2);
@@ -179,7 +187,10 @@ class SpaceDance(BaseEffect):
         self._beat = max(0.0, self._beat - dt * 1.8)
         speed = max(0.05, float(self.parameters['speed']))
         self._depth += dt * (0.10 + self._bass * 0.18 + self._mid * 0.05) * speed
-        self._depth = self._depth % 1000.0
+        # 288 is a whole period of every layer's depth wrap (gas: mod 3.2 at
+        # rates 0.5-1.4; stars: mod 3.6 at 0.6-1.1).  The old % 1000 shifted
+        # every layer at once (audit 2026-11-26 P2-9).
+        self._depth = self._depth % 288.0
 
     def render(self) -> None:
         p = self._prog

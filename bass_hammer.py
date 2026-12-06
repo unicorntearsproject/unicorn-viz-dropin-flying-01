@@ -21,11 +21,16 @@ Config keys (under ``[effects.BassHammer]``):
 """
 from __future__ import annotations
 
+import math
+
 import moderngl
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
+
+# One full cycle of the nine gates: the shader's spacing (0.62) times nine.
+_GATE_CYCLE = 0.62 * 9.0
 
 _VERT = """
 #version 330
@@ -48,7 +53,12 @@ uniform float iBeat;
 uniform float iSpeed;
 uniform float iHue;
 uniform float iSurge;    // beat-driven speed-surge envelope
-uniform float iFlight;   // CPU-integrated flight distance (audio-speed safe)
+uniform float iFlight;   // CPU-integrated flight, reduced to one gate cycle (spacing * 9)
+// Whole gate cycles flown, as (hue offset mod 1, wobble phase mod 2*pi), so a
+// gate keeps its colour and wobble across the reduction.  The old
+// mod(iFlight, 248) and % 1000 wraps landed mid-cycle and jumped every gate
+// (audit 2026-11-26 P2-9).
+uniform vec2  iGateBase;
 
 in  vec2 v_uv;
 out vec4 fragColor;
@@ -97,16 +107,16 @@ void main() {
     // iFlight is CPU-integrated (see update()): the old t * (k + iBass +
     // iSurge) form re-scrubbed the whole gate sequence on every audio/surge
     // delta, so gates teleported instead of accelerating.
-    float wrapped = mod(iFlight, spacing * 400.0);
+    float wrapped = iFlight;
     for (int i = 0; i < 9; i++) {
         float fi = float(i);
         float z = mod(fi * spacing - wrapped, spacing * 9.0) + 0.03;
         float gateIdx = floor((wrapped + fi * spacing) / (spacing * 9.0)) * 9.0 + fi;
-        float gateHue = iHue + gateIdx * 0.09;
+        float gateHue = iHue + iGateBase.x + gateIdx * 0.09;
         float scale = 1.0 / z;
         if (scale > 40.0) continue;
 
-        float wobble = sin(t * 1.3 + gateIdx * 2.7) * (0.05 + iMid * 0.08);
+        float wobble = sin(t * 1.3 + iGateBase.y + gateIdx * 2.7) * (0.05 + iMid * 0.08);
         vec2 rp = p * scale;
         float ringR = 0.62 + wobble;
         float ringD = abs(length(rp) - ringR);
@@ -187,9 +197,11 @@ class BassHammer(BaseEffect):
         self._beat = max(0.0, self._beat - dt * 3.0)
         self._surge = max(0.0, self._surge - dt * 1.4)
         rate = 0.6 + max(0.05, float(self.parameters['speed'])) * 0.9
-        self._flight = (self._flight
-                        + dt * rate * (0.7 + self._bass * 1.0 + self._surge * 2.2) * 0.5
-                        ) % 1000.0
+        # Unwrapped (float64): render() splits it into whole gate cycles and
+        # the remainder.
+        step = dt * rate * (0.7 + self._bass * 1.0 + self._surge * 2.2) * 0.5
+        if math.isfinite(step):         # one bad audio frame must not stick
+            self._flight += step
 
     def render(self) -> None:
         p = self._prog
@@ -202,7 +214,9 @@ class BassHammer(BaseEffect):
         p['iSpeed'].value = max(0.05, float(self.parameters['speed']))
         p['iHue'].value = self._hue
         p['iSurge'].value = self._surge
-        p['iFlight'].value = self._flight
+        cycles = math.floor(self._flight / _GATE_CYCLE)
+        p['iFlight'].value = self._flight - cycles * _GATE_CYCLE
+        p['iGateBase'].value = ((cycles * 9 * 0.09) % 1.0, (cycles * 9 * 2.7) % math.tau)
         self._vao.render(moderngl.TRIANGLE_STRIP)
 
     def destroy(self) -> None:

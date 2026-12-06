@@ -42,7 +42,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _SLICES = 48            # depth slices of canyon handed to the shader
 _Z_NEAR = 0.35
@@ -61,7 +61,7 @@ void main() {
 
 _FRAG = """
 #version 330
-uniform float iTime;
+uniform float iTime;        // reduced mod 2*pi / 0.09 (the aurora's period) on the CPU
 uniform vec2  iResolution;
 uniform float iBass;
 uniform float iMid;
@@ -71,7 +71,7 @@ uniform float iPunch;
 uniform float iHue;
 uniform float iZoom;
 uniform float iGlitter;
-uniform float iTravel;      // distance flown, wrapped
+uniform float iTravel;      // distance flown, wrapped at 512 / 2.6 (seamless for the grit)
 uniform float iRoll;        // bank angle, radians
 uniform float iRing;        // beat shockwave running down the corridor
 uniform float iProx;        // 0..1 how close the nearest wall is
@@ -111,7 +111,7 @@ float sliceZ(int i) {
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
+    float tb = iTime;
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.05), 0.05);
     // Bank into the turn: the whole frame rolls, which is what selling a
     // canyon run depends on.
@@ -236,7 +236,11 @@ void main() {
 
     // Grit blowing past the canopy.
     vec2 dcell = vec2(p.x * 20.0, p.y * 20.0 + iTravel * 2.6);
-    vec2 dg = floor(dcell);
+    // Reduce the integer cell before the fractional offsets below are added:
+    // at large cell indices float32 rounds g + 3.1 differently on each side
+    // of a phase wrap, so the hash would not repeat exactly and the dots
+    // would jump when the scroll wraps.
+    vec2 dg = mod(floor(dcell), 512.0);
     if (hash21(dg) > 0.986) {
         vec2 dd = fract(dcell) - vec2(hash21(dg + 5.3), hash21(dg + 9.1));
         dd.y *= 0.55;
@@ -334,7 +338,9 @@ class CanyonRun(BaseEffect):
         speed = max(0.05, float(self.parameters['speed']))
         v = speed * (7.0 + self._bass * 9.0)
         self._dist += dt * v
-        self._travel = (self._travel + dt * speed * (1.5 + self._bass * 2.0)) % 100.0
+        # The grit hashes travel * 2.6 cells, so 512 / 2.6 (hash21's period)
+        # wraps without a jump; the old % 100 did not (audit 2026-11-26 P2-9).
+        self._travel = (self._travel + dt * speed * (1.5 + self._bass * 2.0)) % (512.0 / 2.6)
 
         # Bank from the corridor's own curvature, a little way ahead.
         look = np.array([self._dist + 2.0, self._dist + 7.0])
@@ -370,8 +376,12 @@ class CanyonRun(BaseEffect):
         half = self._half_width(d)
         # Left and right walls in the ship's frame, so the shader compares
         # against the ray's x directly.
-        self._tbl_wall[:, 0] = centre - half - self._centre(np.array([self._dist]))[0]
-        self._tbl_wall[:, 1] = centre + half - self._centre(np.array([self._dist]))[0]
+        # The ship follows the same scaled centreline as the walls; without the
+        # 1.6 it flew outside them where the canyon snakes wide and every ray
+        # hit rock at once (audit 2026-11-26 P2-5).
+        ship = self._centre(np.array([self._dist]))[0] * 1.6
+        self._tbl_wall[:, 0] = centre - half - ship
+        self._tbl_wall[:, 1] = centre + half - ship
         self._tbl_wall[:, 2] = -0.95 - 0.22 * np.sin(d * 0.08 + self._seed)
         self._tbl_wall[:, 3] = 2.60 + 0.95 * np.sin(d * 0.045 - self._seed)
 
@@ -383,7 +393,7 @@ class CanyonRun(BaseEffect):
         self._tbl_spark[:, 3] = np.clip(self._sparks[:, 4], 0.0, 1.0)
 
         p = self._prog
-        p['iTime'].value = float(self.time)
+        p['iTime'].value = self.time % (2.0 * math.pi / 0.09)
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid

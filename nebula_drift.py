@@ -33,14 +33,24 @@ Config keys (under ``[effects.NebulaDrift]``):
 """
 from __future__ import annotations
 
+import math
+
 import moderngl
 import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _NSTAR = 7
+# The gas drift feeds a domain-warped fbm, which repeats at no period, so any
+# wrap replaces the whole nebula in one frame; the old % 100 did that about
+# every two minutes (audit 2026-11-26 P2-6).  It now wraps only here, where
+# float32 still resolves a frame's motion: once per 2-15 hours of air time.
+_DRIFT_WRAP = 16384.0
+# Stars wrap just outside the frame on both axes (y used to drift off for good).
+_STAR_WRAP_X = 1.05
+_STAR_WRAP_Y = 0.60
 
 _VERT = """
 #version 330
@@ -54,7 +64,7 @@ void main() {
 
 _FRAG = """
 #version 330
-uniform float iTime;
+uniform float iTime;         // reduced mod 40*pi (the shimmer's period) on the CPU
 uniform vec2  iResolution;
 uniform float iBass;
 uniform float iMid;
@@ -65,7 +75,8 @@ uniform float iHueA;        // the two gas hues
 uniform float iHueB;
 uniform float iZoom;
 uniform float iGlitter;
-uniform float iDrift;       // wrapped drift phase
+uniform float iDrift;       // gas drift, wrapped at _DRIFT_WRAP
+uniform float iDustScroll;  // iDrift * 0.15 mod 512 (hash21's period)
 uniform float iSeed;
 uniform float iDensity;
 uniform float iShellR;      // radius of the ignition shell, <0 when spent
@@ -107,7 +118,7 @@ vec3 palette(float t) { return 0.5 + 0.5 * cos(TAU * (t + vec3(0.0, 0.33, 0.67))
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
+    float tb = iTime;
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.04), 0.05);
 
     vec3 gasA = palette(iHueA);
@@ -171,8 +182,12 @@ void main() {
     }
 
     // Foreground dust catching the light, and far stars behind the gas.
-    vec2 cell = p * 52.0 + vec2(iDrift * 0.15, 0.0);
-    vec2 g = floor(cell);
+    vec2 cell = p * 52.0 + vec2(iDustScroll, 0.0);
+    // Reduce the integer cell before the fractional offsets below are added:
+    // at large cell indices float32 rounds g + 3.1 differently on each side
+    // of a phase wrap, so the hash would not repeat exactly and the dots
+    // would jump when the scroll wraps.
+    vec2 g = mod(floor(cell), 512.0);
     float h = hash21(g);
     if (h > 0.976) {
         vec2 dd = fract(cell) - vec2(hash21(g + 3.1), hash21(g + 7.7));
@@ -260,13 +275,15 @@ class NebulaDrift(BaseEffect):
 
         speed = max(0.05, float(self.parameters['speed']))
         self._drift = (self._drift
-                       + dt * speed * (0.30 + self._bass * 0.95)) % 100.0
+                       + dt * speed * (0.30 + self._bass * 0.95)) % _DRIFT_WRAP
 
         # Stars parallax across the gas and wrap around.
         self._stars[:, 0] += self._stars[:, 4] * dt * speed * (1.0 + self._bass)
         self._stars[:, 1] += self._stars[:, 5] * dt * speed
-        self._stars[self._stars[:, 0] > 1.05, 0] = -1.05
-        self._stars[self._stars[:, 0] < -1.05, 0] = 1.05
+        self._stars[self._stars[:, 0] > _STAR_WRAP_X, 0] = -_STAR_WRAP_X
+        self._stars[self._stars[:, 0] < -_STAR_WRAP_X, 0] = _STAR_WRAP_X
+        self._stars[self._stars[:, 1] > _STAR_WRAP_Y, 1] = -_STAR_WRAP_Y
+        self._stars[self._stars[:, 1] < -_STAR_WRAP_Y, 1] = _STAR_WRAP_Y
         self._stars[:, 3] = np.maximum(0.0, self._stars[:, 3] - dt * 2.2)
 
         if self._shell_r >= 0.0:
@@ -289,7 +306,7 @@ class NebulaDrift(BaseEffect):
         self._tbl_star[:, 3] = np.clip(self._stars[:, 3], 0.0, 1.0)
 
         p = self._prog
-        p['iTime'].value = float(self.time)
+        p['iTime'].value = self.time % (40.0 * math.pi)
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid
@@ -301,6 +318,7 @@ class NebulaDrift(BaseEffect):
         p['iZoom'].value = max(self._MIN_ZOOM, float(self.parameters['zoom']))
         p['iGlitter'].value = max(0.0, float(self.parameters['glitter']))
         p['iDrift'].value = float(self._drift)
+        p['iDustScroll'].value = (self._drift * 0.15) % 512.0
         p['iSeed'].value = float(self._seed)
         p['iDensity'].value = max(0.25, float(self.parameters['gas_density']))
         p['iShellR'].value = float(self._shell_r)

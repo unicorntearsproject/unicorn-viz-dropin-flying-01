@@ -33,12 +33,21 @@ Config keys (under ``[effects.CloudSurfer]``):
 """
 from __future__ import annotations
 
+import math
+
 import moderngl
 import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
+
+# The deck is fbm, which repeats at no period, so the run's shader copy has
+# to wrap somewhere: here, where float32 still resolves the finest octave.
+# That is one wrap per 27-80 minutes of air time, against every 40 s-2 min
+# at the old 400 (audit 2026-11-26 P2-9).  The CPU keeps the run unwrapped,
+# so the carve and the altitude never jump.
+_RUN_WRAP = 16384.0
 
 _VERT = """
 #version 330
@@ -52,7 +61,7 @@ void main() {
 
 _FRAG = """
 #version 330
-uniform float iTime;
+uniform float iTime;         // reduced mod 2*pi / 0.15 (the glint's period) on the CPU
 uniform vec2  iResolution;
 uniform float iBass;
 uniform float iMid;
@@ -62,7 +71,7 @@ uniform float iPunch;
 uniform float iHue;
 uniform float iZoom;
 uniform float iGlitter;
-uniform float iRun;         // distance over the deck, wrapped
+uniform float iRun;         // distance over the deck, wrapped at _RUN_WRAP
 uniform float iRoll;        // bank
 uniform float iAlt;         // height above the tops
 uniform float iSky;
@@ -102,7 +111,7 @@ float deck(vec2 w, float detail) {
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
+    float tb = iTime;
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.05), 0.05);
     float cs = cos(iRoll), sn = sin(iRoll);
     p = mat2(cs, -sn, sn, cs) * p;
@@ -246,8 +255,8 @@ class CloudSurfer(BaseEffect):
         self._bolt = max(0.0, self._bolt - dt * 3.4)
 
         speed = max(0.05, float(self.parameters['speed']))
-        # Wrapped so the sampling coordinate never grows without bound.
-        self._run = (self._run + dt * speed * (3.4 + self._bass * 6.0)) % 400.0
+        # Unwrapped (float64); render() wraps the shader's copy.
+        self._run += dt * speed * (3.4 + self._bass * 6.0)
         # Carve: the surfer banks back and forth across the deck.
         self._roll += (np.sin(self._run * 0.020 + self._seed) * 0.34 - self._roll) \
             * min(1.0, dt * 1.6)
@@ -257,7 +266,7 @@ class CloudSurfer(BaseEffect):
     def render(self) -> None:
         """Upload the run state."""
         p = self._prog
-        p['iTime'].value = float(self.time)
+        p['iTime'].value = self.time % (2.0 * math.pi / 0.15)
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid
@@ -267,13 +276,14 @@ class CloudSurfer(BaseEffect):
         p['iHue'].value = self._hue
         p['iZoom'].value = max(self._MIN_ZOOM, float(self.parameters['zoom']))
         p['iGlitter'].value = max(0.0, float(self.parameters['glitter']))
-        p['iRun'].value = float(self._run)
+        run = self._run % _RUN_WRAP
+        p['iRun'].value = run
         p['iRoll'].value = float(self._roll)
         p['iAlt'].value = float(self._alt)
         p['iSky'].value = float(self._sky)
         p['iSeed'].value = float(self._seed)
         p['iBolt'].value = float(self._bolt)
-        p['iBoltP'].value = self._bolt_p
+        p['iBoltP'].value = (self._bolt_p[0], self._bolt_p[1] - (self._run - run))
         self._vao.render(moderngl.TRIANGLE_STRIP)
 
     def destroy(self) -> None:

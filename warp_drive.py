@@ -35,12 +35,14 @@ Config keys (under ``[effects.WarpDrive]``):
 """
 from __future__ import annotations
 
+import math
+
 import moderngl
 import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _VERT = """
 #version 330
@@ -101,10 +103,14 @@ float layer(float ang, float lr, float N, float seed, float stretch,
     // instead of streaks that taper away behind you.
     for (int j = -2; j <= 2; j++) {
         vec2 g = base + vec2(0.0, float(j));
-        float h = hashP(g + seed, N);
+        // Hash a reduced copy of the cell: at large indices float32 rounds
+        // g + 3.1 differently on each side of the warp wrap, so the hash
+        // would not repeat and every star would jump at the wrap.
+        vec2 gk = vec2(g.x, mod(g.y, 512.0));
+        float h = hashP(gk + seed, N);
         if (h < 1.0 - dens) continue;
-        vec2 d = cell - g - vec2(hashP(g + 3.1, N), hashP(g + 7.7, N));
-        d.y *= stretch * (0.55 + hashP(g + 11.0, N) * 0.95);
+        vec2 d = cell - g - vec2(hashP(gk + 3.1, N), hashP(gk + 7.7, N));
+        d.y *= stretch * (0.55 + hashP(gk + 11.0, N) * 0.95);
         float v = exp(-dot(d, d) * 135.0);
         sum += v * (0.45 + h * 0.75);
         glint += v * step(0.985, h);
@@ -114,7 +120,7 @@ float layer(float ang, float lr, float N, float seed, float stretch,
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
+    float tb = iTime;   // reduced on the CPU mod 2*pi / 0.07, the wash's period
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.06), 0.05);
     float rad = length(p);
     float ang = atan(p.y, p.x);
@@ -239,15 +245,18 @@ class WarpDrive(BaseEffect):
         self._ring = min(1.0, self._ring + dt * 1.7)
 
         speed = max(0.05, float(self.parameters['speed']))
-        # Wrapped, so the phase never grows into float32's dead zone.
+        # Wrapped, so the phase never grows into float32's dead zone, at
+        # 10240: the layers scroll their hashed cells at x1.3 / x2.05 / x3.1,
+        # all whole multiples of 512 (hash21's period) there, so the wrap is
+        # seamless.  The old % 100 jumped the field (audit 2026-11-26 P2-9).
         self._warp = (self._warp
                       + dt * speed * (0.55 + self._bass * 1.7 + self._jump * 3.2)
-                      ) % 100.0
+                      ) % 10240.0
 
     def render(self) -> None:
         """Upload the drive state."""
         p = self._prog
-        p['iTime'].value = float(self.time)
+        p['iTime'].value = self.time % (2.0 * math.pi / 0.07)
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid

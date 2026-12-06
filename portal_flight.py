@@ -32,16 +32,28 @@ Config keys (under ``[effects.PortalFlight]``):
 """
 from __future__ import annotations
 
+import math
+
 import moderngl
 import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _NGATE = 6
 _Z_NEAR = 0.28
 _Z_FAR = 16.0
+# Shortest time between two full-frame gate flashes.  Every passage used to
+# flash, 2-9 times a second as speed rose (audit 2026-11-26 P2-8); this keeps
+# it under the 3 Hz photosensitivity ceiling beat-flash-01 enforces.
+_FLASH_MIN_INTERVAL = 0.4
+# Travel's consumers, as multiples of the distance flown: throat filaments
+# (x0.9 x1.4, x0.9 x3.1), throat sparks (x0.9 x5) and gate membranes (x1.6).
+# Each is reduced mod 512 (hash21's period) on the CPU, so none of them jumps.
+_TRAVEL_K = np.array([0.9 * 1.4, 0.9 * 3.1, 0.9 * 5.0, 1.6])
+# A whole period of the rim-light sine (0.6 rad/s).
+_LIT_PERIOD = 2.0 * math.pi / 0.6
 
 _VERT = """
 #version 330
@@ -55,7 +67,8 @@ void main() {
 
 _FRAG = """
 #version 330
-uniform float iTime;
+uniform float iTime;        // reduced mod _LIT_PERIOD on the CPU
+uniform float iArc;         // rim-arc noise scroll, time * 2.2 mod 512
 uniform vec2  iResolution;
 uniform float iBass;
 uniform float iMid;
@@ -65,7 +78,7 @@ uniform float iPunch;
 uniform float iHue;
 uniform float iZoom;
 uniform float iGlitter;
-uniform float iTravel;      // wrapped distance, drives the throat
+uniform vec4  iTravel;      // distance flown x _TRAVEL_K, each mod 512
 uniform float iFlash;       // white-out when a gate is passed
 uniform float iCharge;      // the next gate charging on the beat
 // Gates, projected on the CPU and sorted far to near. A: xy screen centre,
@@ -110,7 +123,7 @@ float hashP(vec2 g, float N) { return hash21(vec2(mod(g.x, N), g.y)); }
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
+    float tb = iTime;
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.05), 0.05);
     float rad = length(p);
     float ang = atan(p.y, p.x);
@@ -126,14 +139,19 @@ void main() {
     // across the +/-PI wrap of atan(). An arbitrary frequency leaves a
     // visible seam along the negative x axis, where the cell index jumps
     // by a non-integer amount.
-    vec2 lp = vec2(ang * 3.1831, log(max(rad, 0.02)) * 2.4 - iTravel * 0.9);
-    float fil = vnoiseP(lp * vec2(2.0, 1.4), 40.0) * 0.6
-              + vnoiseP(lp * vec2(5.0, 3.1), 100.0) * 0.4;
+    vec2 lp = vec2(ang * 3.1831, log(max(rad, 0.02)) * 2.4);
+    float fil = vnoiseP(lp * vec2(2.0, 1.4) - vec2(0.0, iTravel.x), 40.0) * 0.6
+              + vnoiseP(lp * vec2(5.0, 3.1) - vec2(0.0, iTravel.y), 100.0) * 0.4;
     col += mix(neonA, neonB, 0.5) * pow(clamp(fil, 0.0, 1.0), 3.0) * 0.75
          * (0.35 + iMid * 0.85) * smoothstep(0.02, 0.55, rad);
     // Sparks running out along the throat.
-    vec2 sp = vec2(ang * 15.9155, lp.y * 5.0);
+    vec2 sp = vec2(ang * 15.9155, lp.y * 5.0 - iTravel.z);
+    // Reduce the integer cell before the fractional offsets below are added:
+    // at large cell indices float32 rounds g + 3.1 differently on each side
+    // of a phase wrap, so the hash would not repeat exactly and the dots
+    // would jump when the scroll wraps.
     vec2 g = floor(sp);
+    g.y = mod(g.y, 512.0);
     if (hashP(g, 100.0) > 0.955) {
         vec2 d = fract(sp) - vec2(hashP(g + 3.1, 100.0), hashP(g + 7.7, 100.0));
         d.y *= 0.28;
@@ -158,7 +176,7 @@ void main() {
         // middle so you can see the next gate through it.
         if (r < R) {
             float m = 1.0 - r / R;
-            float turb = vnoiseP(vec2(a * 16.0 / TAU, m * 5.0 - iTravel * 1.6), 16.0);
+            float turb = vnoiseP(vec2(a * 16.0 / TAU, m * 5.0 - iTravel.w), 16.0);
             col = mix(col, gc * (0.35 + turb * 0.9) * fade,
                       smoothstep(0.0, 0.35, m) * 0.55 * (0.5 + iMid * 0.4));
             col += gc * pow(m, 3.0) * 0.55 * fade * (0.5 + iBass * 0.7);
@@ -174,7 +192,7 @@ void main() {
              * (0.45 + iBass * 0.55 + B.z * 0.9);
 
         // Arcs crackling around the rim.
-        float arc = vnoiseP(vec2(a * 44.0 / TAU, tb * 2.2 + float(i)), 44.0);
+        float arc = vnoiseP(vec2(a * 44.0 / TAU, iArc + float(i)), 44.0);
         col += mix(gc, vec3(1.0), 0.5)
              * smoothstep(0.010, 0.0, abs(r - R * (1.0 + 0.05 * arc)))
              * step(0.62, arc) * fade * (0.5 + iTreble * 1.1 + B.z * 1.4);
@@ -227,7 +245,8 @@ class PortalFlight(BaseEffect):
         self._flash = 0.0
         self._charge = 0.0
         self._hue = float(self.rng.uniform(0.0, 1.0))
-        self._travel = float(self.rng.uniform(0.0, 100.0))
+        self._travel = float(self.rng.uniform(0.0, 100.0))   # unwrapped, float64
+        self._since_flash = _FLASH_MIN_INTERVAL
 
         # x, y, z, radius, hue offset, spin rate.
         self._gates = np.zeros((_NGATE, 6), dtype=np.float64)
@@ -268,12 +287,15 @@ class PortalFlight(BaseEffect):
         speed = max(0.05, float(self.parameters['speed']))
         v = speed * (2.2 + self._bass * 3.4 + self._charge * 1.6)
         self._gates[:, 2] -= dt * v
-        self._travel = (self._travel + dt * speed * (0.8 + self._bass * 1.6)) % 100.0
+        self._travel += dt * speed * (0.8 + self._bass * 1.6)
+        self._since_flash += dt
 
         for i in range(_NGATE):
             if self._gates[i, 2] < _Z_NEAR:
                 # Through it: flash, come out somewhere else, recycle the gate.
-                self._flash = 1.0
+                if self._since_flash >= _FLASH_MIN_INTERVAL:
+                    self._flash = 1.0
+                    self._since_flash = 0.0
                 self._hue = float((self._hue + self.rng.uniform(0.08, 0.22)) % 1.0)
                 self._place_gate(i)
 
@@ -294,7 +316,8 @@ class PortalFlight(BaseEffect):
         self._tbl_b[-1, 2] = self._charge
 
         p = self._prog
-        p['iTime'].value = float(self.time)
+        p['iTime'].value = self.time % _LIT_PERIOD
+        p['iArc'].value = (self.time * 2.2) % 512.0
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid
@@ -304,7 +327,7 @@ class PortalFlight(BaseEffect):
         p['iHue'].value = self._hue
         p['iZoom'].value = max(self._MIN_ZOOM, float(self.parameters['zoom']))
         p['iGlitter'].value = max(0.0, float(self.parameters['glitter']))
-        p['iTravel'].value = float(self._travel)
+        p['iTravel'].value = tuple(float(v) for v in (self._travel * _TRAVEL_K) % 512.0)
         p['iFlash'].value = float(self._flash)
         p['iCharge'].value = float(self._charge)
         p['iGateA'].write(self._tbl_a.tobytes())

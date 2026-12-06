@@ -44,7 +44,7 @@ import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
-__version__ = '0.4.1'
+__version__ = '0.4.2'
 
 _NROCK = 16
 _NSHARD = 14
@@ -63,7 +63,7 @@ void main() {
 
 _FRAG = """
 #version 330
-uniform float iTime;
+uniform float iTime;        // reduced mod 40*pi (the wash's period) on the CPU
 uniform vec2  iResolution;
 uniform float iBass;
 uniform float iMid;
@@ -113,7 +113,7 @@ float hashP(vec2 g, float N) { return hash21(vec2(mod(g.x, N), g.y)); }
 
 void main() {
     float A = iResolution.x / max(iResolution.y, 1.0);
-    float tb = mod(iTime, 600.0);
+    float tb = iTime;
     // A punch of field of view on the beat.
     vec2 p = (v_uv - 0.5) * vec2(A, 1.0) / max(iZoom * (1.0 - iPunch * 0.05), 0.05);
 
@@ -145,6 +145,7 @@ void main() {
         float kN = (i == 0) ? 28.0 : 70.0;
         vec2 cell = vec2(ang * kN / TAU, lr * (1.0 + fi * 1.7));
         vec2 g = floor(cell);
+        g.y = mod(g.y, 512.0);   // see the dust below
         float h = hashP(g + fi * 31.0, kN);
         if (h > 0.945) {
             vec2 d = fract(cell) - vec2(hashP(g + 3.1, kN), hashP(g + 7.7, kN));
@@ -227,7 +228,11 @@ void main() {
          * (0.28 + iBass * 0.55);
     // Dust rushing past the glass.
     vec2 dcell = vec2(p.x * 30.0, p.y * 30.0 + iTravel * 2.2);
-    vec2 dg = floor(dcell);
+    // Reduce the integer cell before the fractional offsets below are added:
+    // at large cell indices float32 rounds g + 3.1 differently on each side
+    // of a phase wrap, so the hash would not repeat exactly and the dots
+    // would jump when the scroll wraps.
+    vec2 dg = mod(floor(dcell), 512.0);
     float dh = hash21(dg);
     if (dh > 0.955) {
         vec2 dd = fract(dcell) - vec2(hash21(dg + 5.3), hash21(dg + 9.1));
@@ -341,7 +346,11 @@ class AsteroidRun(BaseEffect):
         # Closing speed: the low end leans on the throttle.
         v = speed * (5.5 + self._bass * 9.0)
         step = dt * v
-        self._travel = (self._travel + dt * speed * (1.4 + self._bass * 2.2)) % 100.0
+        # Travel's hashed consumers scroll at x1.1, x2.97 (1.1 * 2.7) and
+        # x2.2 cells; at 5120 / 1.1 all three are whole multiples of 512
+        # (hash21's period), so the wrap is seamless.  The old % 100 was not
+        # (audit 2026-11-26 P2-9).
+        self._travel = (self._travel + dt * speed * (1.4 + self._bass * 2.2)) % (5120.0 / 1.1)
 
         self._rocks[:, 2] -= step
         for i in range(_NROCK):
@@ -389,7 +398,7 @@ class AsteroidRun(BaseEffect):
                                      0.055 / sz, 0.0)
         self._tbl_s[:, 3] = np.clip(self._shards[:, 5], 0.0, 1.0)
 
-        p['iTime'].value = float(self.time)
+        p['iTime'].value = self.time % (40.0 * math.pi)
         p['iResolution'].value = (float(self.width), float(self.height))
         p['iBass'].value = self._bass
         p['iMid'].value = self._mid
